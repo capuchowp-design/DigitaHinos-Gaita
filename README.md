@@ -22,3 +22,7 @@ O seletor **Gaita** troca entre a gaita diatônica em Dó (Dó4–Dó7) e em Sol
 
 ## Partitura ao vivo e repetições
 A partitura que acompanha a música mostra a posição (furo ↑ soprar / ↓ aspirar) sob as notas. A ordem de execução respeita repetições e casas 1.2./3., inclusive a última nota antes do coro (ex.: hino 61).
+
+## Modo leve e offline
+- **Modo leve ⚡**: liga sozinho em celular fraco (memória ≤ 2 GB ou ≤ 4 núcleos), pelo botão ⚡ no topo ou com `?lite=1` no endereço (`?lite=0` desliga naquela visita). Desliga animações/transições/sombras/backdrop-filter, limita a resolução do desenho (DPR ≤ 1,5), tira os reverbs (Tone e convolver) e anima a ~30 quadros/s.
+- **Offline**: as gravações da gaita já são embutidas no `index.html`, então não há botão de baixar áudios. O núcleo (página, Tone.js e fonte) fica em cache pelo service worker e cada hino aberto (`.mxl` + lista) fica guardado num cache separado, preservado quando o app atualiza, para tocar offline depois.

@@ -11,7 +11,18 @@
     <meta name="theme-color" content="#2f6fb5">
     <meta name="description" content="Visualizador MIDI com gaita de boca animada e posição dos furos">
     <script src="pro-config.js"></script>
-    <script src="https://cdnjs.cloudflare.com/ajax/libs/tone/14.8.49/Tone.js"></script>
+    <script>
+/* Modo leve (padrão Violino/Piano/Órgão): automático em aparelho fraco, botão ⚡ ou ?lite=1 */
+window.LITE=(function(){try{
+  var q=new URLSearchParams(location.search).get('lite');
+  if(q==='1')return true; if(q==='0')return false;
+  var saved=localStorage.getItem('gaita-lite');
+  if(saved==='1')return true; if(saved==='0')return false;
+  return (navigator.deviceMemory&&navigator.deviceMemory<=2)||(navigator.hardwareConcurrency&&navigator.hardwareConcurrency<=4);
+}catch(e){return false;}})();
+if(window.LITE)document.documentElement.classList.add('lite');
+</script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/tone/14.8.49/Tone.js"></script>
     <script>
 /* Gravacoes de gaita de boca (harmonica) do soundfont FluidR3_GM (Frank Wen), licenca Creative Commons Attribution 3.0,
    via "midi-js-soundfonts" (gleitz). Processadas para o DigitaHinos Gaita: 44,1 kHz, mp3 96 kbps, loop pitch-sincronizado no final.
@@ -20,6 +31,7 @@ window.FLUTE_SAMPLES={"v":2,"roots":[[60,0.95052,2.19995,"SUQzBAAAAAAAI1RTU0UAAA
 </script>
     <style>
         @import url('https://cdn.jsdelivr.net/fontsource/fonts/inter@5/latin.css');
+        html.lite *,html.lite *::before,html.lite *::after{animation:none!important;transition:none!important;backdrop-filter:none!important;box-shadow:none!important;text-shadow:none!important}
 
         /* ===== THEME VARIABLES ===== */
         :root {
@@ -472,6 +484,7 @@ window.FLUTE_SAMPLES={"v":2,"roots":[[60,0.95052,2.19995,"SUQzBAAAAAAAI1RTU0UAAA
         <span class="file-name" id="fileName"></span>
         <button class="tab-btn" id="proBtn" title="Modo Pro: todos os hinos completos">⭐ Pro</button>
         <button class="tab-btn" id="hinosBtn" title="Biblioteca de hinos">📖 <span>Hinos</span></button>
+        <button class="theme-btn" id="liteBtn" title="Modo leve (celular fraco)">⚡</button>
         <button class="theme-btn" id="themeBtn" title="Alternar modo claro/escuro">🌙</button>
         <label class="file-label">
             <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
@@ -1234,10 +1247,11 @@ const FLUTE_VIB = 3.5;
       this.master.connect(comp); comp.connect(dest);
       this.bus = actx.createGain(); this.bus.gain.value = 1.5;
       const dry = actx.createGain(); dry.gain.value = 0.86;
-      const wet = actx.createGain(); wet.gain.value = 0.08;
-      const conv = actx.createConvolver(); conv.buffer = makeIR(actx);
+      const liteNoRev = window.LITE && !(typeof OfflineAudioContext!=='undefined' && actx instanceof OfflineAudioContext);
+      const wet = actx.createGain(); wet.gain.value = liteNoRev ? 0 : 0.08;
       this.bus.connect(dry); dry.connect(this.master);
-      this.bus.connect(conv); conv.connect(wet); wet.connect(this.master);
+      if(!liteNoRev){ const conv = actx.createConvolver(); conv.buffer = makeIR(actx);
+        this.bus.connect(conv); conv.connect(wet); wet.connect(this.master); }
     }
     async load(){                                // decodifica as gravações (mp3) no AudioContext
       const dec = b64 => { const bin = atob(b64), u8 = new Uint8Array(bin.length); for(let i = 0; i < bin.length; i++) u8[i] = bin.charCodeAt(i);
@@ -1342,7 +1356,7 @@ async function getOutChain(){
     let head=Tone.getDestination();
     try{
         const limiter=new Tone.Limiter(-1).connect(head); head=limiter;
-        const reverb=new Tone.Reverb({decay:2.2,preDelay:0.012,wet:0.16}).connect(head);
+        if(window.LITE)throw new Error('lite'); const reverb=new Tone.Reverb({decay:2.2,preDelay:0.012,wet:0.16}).connect(head);
         await reverb.generate();
         head=reverb;
     }catch(e){}
@@ -1394,7 +1408,7 @@ function initSampler(){
 
 // ======================== CANVAS RESIZE ========================
 function resizeCanvases(){
-    const dpr=window.devicePixelRatio||1;
+    const dpr=Math.min(window.devicePixelRatio||1,window.LITE?1.5:3);
     const mr=canvasContainer.getBoundingClientRect();
     mainCanvas.width=mr.width*dpr; mainCanvas.height=mr.height*dpr;
     mainCanvas.style.width=mr.width+'px'; mainCanvas.style.height=mr.height+'px';
@@ -1786,8 +1800,10 @@ function seekTo(newTime){
 }
 
 // ======================== ANIMATION (sync via Transport) ========================
+let _liteFrame=0;
 function animate(){
     if(!state.isPlaying) return;
+    if(window.LITE&&(++_liteFrame%2)){ state.animFrameId=requestAnimationFrame(animate); return; }
     // Transport.seconds = time elapsed since Transport.start(), not scaled by speed
     state.currentTime = state.pausedAt + Tone.Transport.seconds * state.speed;
     if(state.currentTime>=state.duration){ stopPlayback(); return; }
@@ -1839,7 +1855,7 @@ function drawNote(n,st,sb,cw){
     const light=isLight();
     // Outer glow — much stronger for dark mode
     mainCtx.shadowColor=n.color;
-    mainCtx.shadowBlur=light?14:28;
+    mainCtx.shadowBlur=window.LITE?0:(light?14:28);
     const g=mainCtx.createLinearGradient(nx,st,nx+nw,st);
     g.addColorStop(0,n.color); g.addColorStop(1,lighter(n.color,40));
     mainCtx.fillStyle=g; mainCtx.beginPath();
@@ -1848,7 +1864,7 @@ function drawNote(n,st,sb,cw){
     mainCtx.fill();
     // Second glow pass for neon bloom
     if(!light){
-        mainCtx.shadowBlur=50;
+        mainCtx.shadowBlur=window.LITE?0:50;
         mainCtx.globalAlpha=0.35;
         mainCtx.fill();
         mainCtx.globalAlpha=1;
@@ -1950,7 +1966,7 @@ function drawHarp(c,p,light,glow,layout){
     for(let i=0;i<pl.n;i++){
       const hole=pl.f+i, ctr=holeC(pl,i), on=!!(p&&p.h===hole), hc=p?HARP_COL[p.d]:'#999';
       const x=ctr.x-HW/2, y=ctr.y-HH/2;
-      if(on){ c.shadowColor=hc; c.shadowBlur=glow?28:0; c.fillStyle=hc; } else c.fillStyle='#0f141a';
+      if(on){ c.shadowColor=hc; c.shadowBlur=(glow&&!window.LITE)?28:0; c.fillStyle=hc; } else c.fillStyle='#0f141a';
       fRR(c,x,y,HW,HH,8); c.fill(); c.shadowBlur=0;
       c.strokeStyle=on?'#ffffff':'#394350'; c.lineWidth=on?3.5:2; c.stroke();
       if(!on){ c.strokeStyle='#4b5766'; c.lineWidth=2; [-12,0,12].forEach(dy=>{ c.beginPath(); c.moveTo(x+10,ctr.y+dy); c.lineTo(x+HW-10,ctr.y+dy); c.stroke(); }); }
@@ -2008,7 +2024,7 @@ function drawPiano(){
     const lay=portrait?'stack':'wide', B2=harpBox(lay);
     const iw=Math.min(portrait?w*0.42:w*0.3,330), s2=(iw-14)/B2.w, ih=B2.h*s2+24;
     const ix=w-iw-10, iy=portrait?h-ih-10:48;
-    c.save(); c.shadowColor='rgba(0,0,0,0.45)'; c.shadowBlur=12;
+    c.save(); c.shadowColor='rgba(0,0,0,0.45)'; c.shadowBlur=window.LITE?0:12;
     c.fillStyle=light?'rgba(244,248,252,0.94)':'rgba(10,16,24,0.9)'; c.strokeStyle='#5aa9e6'; c.lineWidth=1.5;
     fRR(c,ix,iy,iw,ih,10); c.fill(); c.shadowBlur=0; c.stroke(); c.restore();
     c.fillStyle=ink; c.font='700 9px Inter,sans-serif'; c.textAlign='left';
@@ -2021,7 +2037,7 @@ function drawPiano(){
   if(pressed.length&&Math.random()<0.7){ const q=pressed[Math.floor(Math.random()*pressed.length)], p=map(q[0],q[1]); fluteFX.push({x:p[0],y:p[1],vx:(Math.random()-.5)*1.4,vy:-(1+Math.random()*1.6),l:1,col:q[2],ch:Math.random()<0.5?'♪':'♫'}); }
   for(let i=fluteFX.length-1;i>=0;i--){ const f=fluteFX[i]; f.x+=f.vx; f.y+=f.vy; f.l-=0.014;
     if(f.l<=0){ fluteFX.splice(i,1); continue; }
-    c.globalAlpha=f.l; c.fillStyle=f.col; c.shadowColor=f.col; c.shadowBlur=12; c.font='bold 20px sans-serif'; c.textAlign='left'; c.fillText(f.ch,f.x,f.y); }
+    c.globalAlpha=f.l; c.fillStyle=f.col; c.shadowColor=f.col; c.shadowBlur=window.LITE?0:12; c.font='bold 20px sans-serif'; c.textAlign='left'; c.fillText(f.ch,f.x,f.y); }
   c.globalAlpha=1; c.shadowBlur=0; c.textAlign='start';
 }
 pianoCanvas.addEventListener('click',e=>{
@@ -2491,7 +2507,7 @@ function renderPianoRoll(){
     const wrap=document.getElementById('prWrap');
     const spacer=document.getElementById('prSpacer');
     if(!canvas||!wrap) return;
-    const dpr=window.devicePixelRatio||1;
+    const dpr=Math.min(window.devicePixelRatio||1,window.LITE?1.5:3);
     const {beatW,maxBeat,totalW,totalH}=getPRDimensions();
     // O "spacer" dá o tamanho total (para a rolagem); o canvas só cobre a área visível
     spacer.style.width=totalW+'px'; spacer.style.height=totalH+'px';
@@ -2577,7 +2593,7 @@ function renderPianoRoll(){
 
         // Shadow / selection ring
         if(isSel){
-            ctx.strokeStyle='#fff'; ctx.lineWidth=2; ctx.shadowColor='#fff'; ctx.shadowBlur=8;
+            ctx.strokeStyle='#fff'; ctx.lineWidth=2; ctx.shadowColor='#fff'; ctx.shadowBlur=window.LITE?0:8;
             if(ctx.roundRect) ctx.roundRect(x-1,y-1,nw+2,nh+2,3); else ctx.rect(x-1,y-1,nw+2,nh+2);
             ctx.stroke(); ctx.shadowBlur=0;
         }
@@ -2588,7 +2604,7 @@ function renderPianoRoll(){
         }
 
         // Note fill
-        ctx.shadowColor=n.color; ctx.shadowBlur=isSel?10:5;
+        ctx.shadowColor=n.color; ctx.shadowBlur=window.LITE?0:(isSel?10:5);
         const g=ctx.createLinearGradient(x,y,x+nw,y);
         g.addColorStop(0,n.color); g.addColorStop(1,lighter(n.color,50));
         ctx.fillStyle=g;
@@ -2657,7 +2673,7 @@ const prCanvas=document.getElementById('scoreCanvas');
 
 function getCanvasXY(e){
     const r=prCanvas.getBoundingClientRect();
-    const dpr=window.devicePixelRatio||1;
+    const dpr=Math.min(window.devicePixelRatio||1,window.LITE?1.5:3);
     const clientX=e.touches?e.touches[0].clientX:e.clientX;
     const clientY=e.touches?e.touches[0].clientY:e.clientY;
     // canvas cobre só a área visível → soma a rolagem para obter coordenadas do conteúdo
@@ -3297,6 +3313,11 @@ themeBtn.addEventListener('click',()=>{
     if(state.midiLoaded) drawScene(); else { resizeCanvases(); }
 });
 
+// Modo leve: botão ⚡ guarda a escolha e reinicia
+(function(){var b=document.getElementById('liteBtn');if(!b)return;
+  b.style.opacity=window.LITE?'1':'0.45'; b.title=window.LITE?'Modo leve ligado — tocar para desligar':'Modo leve desligado — tocar para ligar';
+  b.onclick=function(){try{localStorage.setItem('gaita-lite',window.LITE?'0':'1');}catch(e){} location.reload();};})();
+
 // ======================== SERVICE WORKER ========================
 if('serviceWorker' in navigator){
     window.addEventListener('load',()=>{
@@ -3324,7 +3345,9 @@ updateScoreFing();
 initSampler(); // start loading samples in background
 
 // Idle animation
+let _liteIdleFrame=0;
 function idleDraw(){
+    if(window.LITE&&(++_liteIdleFrame%2)){ requestAnimationFrame(idleDraw); return; }
     if(!state.midiLoaded){
         const w=canvasContainer.getBoundingClientRect().width;
         const h=canvasContainer.getBoundingClientRect().height;
@@ -3339,7 +3362,7 @@ function idleDraw(){
             const yp=((t*30+i*100)%(h+100))-50;
             const sz=4+Math.sin(i)*2, col=trackColors[i%trackColors.length];
             mainCtx.shadowColor=col;
-            mainCtx.shadowBlur=isLight()?12:22;
+            mainCtx.shadowBlur=window.LITE?0:(isLight()?12:22);
             mainCtx.fillStyle=col;
             mainCtx.globalAlpha=isLight()?0.25+Math.sin(t+i)*0.1:0.4+Math.sin(t+i)*0.2;
             mainCtx.fillRect(xp,yp,sz,sz*3);

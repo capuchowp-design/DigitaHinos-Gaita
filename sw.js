@@ -1,5 +1,6 @@
 // Mude este número a CADA publicação nova no GitHub (v3 -> v4 -> v5...)
-const CACHE_NAME = 'digitahinos-gaita-v10';
+const CACHE_NAME = 'digitahinos-gaita-v11';
+const HINOS_CACHE = 'digitahinos-gaita-hinos-v1'; // hinos já abertos: preservado quando o app atualiza
 const CORE = ['./', './index.html', './manifest.json', './pro-config.js'];
 const EXTRA = [
   './icon-192x192.png?v=1', './icon-512x512.png?v=1', './icon-maskable-192x192.png?v=1', './icon-maskable-512x512.png?v=1', './apple-touch-icon.png?v=1', './favicon-32x32.png?v=1',
@@ -25,7 +26,7 @@ self.addEventListener('install', event => {
 self.addEventListener('activate', event => {
   event.waitUntil(
     caches.keys()
-      .then(keys => Promise.all(keys.filter(k => k !== CACHE_NAME).map(k => caches.delete(k))))
+      .then(keys => Promise.all(keys.filter(k => k !== CACHE_NAME && k !== HINOS_CACHE).map(k => caches.delete(k))))
       .then(() => self.clients.claim())
   );
 });
@@ -51,6 +52,26 @@ self.addEventListener('fetch', event => {
     event.respondWith(
       fetch(req).then(res => { const c = res.clone(); caches.open(CACHE_NAME).then(ca => ca.put(req, c)); return res; })
                 .catch(() => caches.match(req))
+    );
+    return;
+  }
+
+  // Hinos (.mxl): cache primeiro, em cache separado preservado em update — abriu uma vez, toca offline depois.
+  // (O som da gaita é embutido no index.html; não há áudios externos para baixar.)
+  if (url.origin === self.location.origin && /\.mxl$/.test(url.pathname)) {
+    event.respondWith(caches.match(req).then(cached => cached || fetch(req).then(res => {
+      if (res && res.status === 200) { const c = res.clone(); caches.open(HINOS_CACHE).then(ca => ca.put(req, c)); }
+      return res;
+    })));
+    return;
+  }
+  // Lista de hinos: rede primeiro (lista nova aparece), cache de hinos como reserva offline
+  if (url.origin === self.location.origin && /\/hinos\/index\.json$/.test(url.pathname)) {
+    event.respondWith(
+      fetch(req, { cache: 'no-cache' }).then(res => {
+        if (res && res.status === 200) { const c = res.clone(); caches.open(HINOS_CACHE).then(ca => ca.put(req, c)); }
+        return res;
+      }).catch(() => caches.match(req))
     );
     return;
   }
