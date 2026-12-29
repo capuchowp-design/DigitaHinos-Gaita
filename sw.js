@@ -1,5 +1,5 @@
 // Mude este número a CADA publicação nova no GitHub (v3 -> v4 -> v5...)
-const CACHE_NAME = 'digitahinos-gaita-v11';
+const CACHE_NAME = 'digitahinos-gaita-v12';
 const HINOS_CACHE = 'digitahinos-gaita-hinos-v1'; // hinos já abertos: preservado quando o app atualiza
 const CORE = ['./', './index.html', './manifest.json', './pro-config.js'];
 const EXTRA = [
